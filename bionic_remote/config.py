@@ -114,7 +114,12 @@ def validate_private_cidr(cidr: str) -> ipaddress.IPv4Network:
 
 
 def validate_private_target(target: str, resolve_hostname: bool = False) -> str:
-    """Validate a target IPv4 address or local lab hostname."""
+    """Validate a target IPv4 address or local lab hostname.
+
+    When ``resolve_hostname`` is True, resolves all A/AAAA records and verifies every
+    returned address is strictly private/local, returning a pinned IPv4 address to
+    prevent public-target bypasses and DNS rebinding.
+    """
     cleaned = target.strip()
     if not cleaned:
         raise ValueError("Target host cannot be empty.")
@@ -126,13 +131,22 @@ def validate_private_target(target: str, resolve_hostname: bool = False) -> str:
             raise ValueError(f"Invalid target IP or hostname: {target!r}")
         if resolve_hostname:
             try:
-                resolved = ipaddress.IPv4Address(socket.gethostbyname(cleaned))
+                infos = socket.getaddrinfo(cleaned, None, type=socket.SOCK_STREAM)
             except OSError as exc:
                 raise ValueError(f"Could not resolve hostname '{cleaned}': {exc}") from exc
-            if not is_authorized_private_ip(resolved):
-                raise ValueError(
-                    f"Safety block: '{cleaned}' resolves to non-private address {resolved}."
-                )
+            resolved_ipv4: list[str] = []
+            for family, _, _, _, sockaddr in infos:
+                addr_str = sockaddr[0].split("%", 1)[0]
+                addr_obj = ipaddress.ip_address(addr_str)
+                if not is_authorized_private_ip(addr_obj):
+                    raise ValueError(
+                        f"Safety block: '{cleaned}' resolves to non-private address {addr_obj}."
+                    )
+                if family == socket.AF_INET:
+                    resolved_ipv4.append(str(addr_obj))
+            if not resolved_ipv4:
+                raise ValueError(f"Hostname '{cleaned}' did not resolve to an IPv4 private address.")
+            return resolved_ipv4[0]
         return cleaned
 
     if not is_authorized_private_ip(ip_obj):

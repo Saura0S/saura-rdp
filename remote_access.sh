@@ -280,7 +280,9 @@ update_smb_conf() {
   server signing = mandatory
   smb encrypt = required
   map to guest = Never
+  usershare allow guests = no
   restrict anonymous = 2
+  ntlm auth = ntlmv2-only
   hosts allow = ${hosts_allow_val}
   hosts deny = 0.0.0.0/0
 
@@ -331,7 +333,9 @@ global_directives = {
     "server signing": "mandatory",
     "smb encrypt": "required",
     "map to guest": "Never",
+    "usershare allow guests": "no",
     "restrict anonymous": "2",
+    "ntlm auth": "ntlmv2-only",
     "hosts allow": hosts_allow,
     "hosts deny": "0.0.0.0/0",
 }

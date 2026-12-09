@@ -32,6 +32,9 @@ from .security import (
 )
 
 
+_DUMMY_PASSWORD_HASH = hash_password("Dummy!ConstantTimeCheck2026")
+
+
 class AuthorizationError(SecurityError):
     """Raised when an operator lacks permission for an action or target device."""
 
@@ -247,7 +250,7 @@ class VaultStorage:
             row = self._conn.execute("SELECT * FROM users WHERE username = ?", (cleaned,)).fetchone()
             if row is None:
                 # Constant-time dummy work to avoid timing user enumeration
-                verify_password(password, hash_password("Dummy!Pass12345"))
+                verify_password(password, _DUMMY_PASSWORD_HASH)
                 self.audit.log(actor=cleaned or "unknown", action="AUTH_FAIL", outcome="INVALID_USER")
                 raise AuthenticationError("Invalid username or password.")
 
@@ -460,7 +463,7 @@ class VaultStorage:
     # ------------------------------------------------------------------
     def grant_device_access(self, actor: AppUser, username: str, host: str) -> None:
         self._require_admin(actor)
-        clean_host = validate_private_target(host)
+        clean_host = validate_private_target(host, resolve_hostname=True)
         with self._lock:
             row = self._conn.execute("SELECT id, username FROM users WHERE username = ?", (username,)).fetchone()
             if row is None:
@@ -585,7 +588,7 @@ class VaultStorage:
         clean_name = name.strip()
         if not clean_name or len(clean_name) > 64:
             raise ValueError("Profile name must be 1-64 characters.")
-        clean_host = validate_private_target(host)
+        clean_host = validate_private_target(host, resolve_hostname=True)
         clean_port = validate_port(port)
         clean_rdp_user = validate_rdp_username(rdp_username)
         clean_domain = domain.strip()

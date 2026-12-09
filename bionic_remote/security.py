@@ -167,30 +167,64 @@ class OpenSSLEncryptThenMACBackend:
         mac_key = hmac.new(master_key, b"bionic-mac-key", hashlib.sha256).digest()
         return enc_key, mac_key
 
+    def _run_openssl(self, mode_flag: str, enc_key_hex: str, payload: bytes) -> bytes:
+        # Never pass keys via CLI flags (-K); pass via anonymous pipe FD on POSIX.
+        if os.name == "posix":
+            r_fd, w_fd = os.pipe()
+            try:
+                os.write(w_fd, (enc_key_hex + "\n").encode("ascii"))
+                os.close(w_fd)
+                w_fd = -1
+                proc = subprocess.run(
+                    [
+                        self._openssl,
+                        "enc",
+                        "-aes-256-cbc",
+                        mode_flag,
+                        "-pbkdf2",
+                        "-iter",
+                        "100000",
+                        "-pass",
+                        f"fd:{r_fd}",
+                    ],
+                    input=payload,
+                    capture_output=True,
+                    pass_fds=(r_fd,),
+                    check=False,
+                )
+            finally:
+                if w_fd != -1:
+                    os.close(w_fd)
+                os.close(r_fd)
+        else:
+            env = {"PATH": os.environ.get("PATH", ""), "BIONIC_OSSL_PASS": enc_key_hex}
+            proc = subprocess.run(
+                [
+                    self._openssl,
+                    "enc",
+                    "-aes-256-cbc",
+                    mode_flag,
+                    "-pbkdf2",
+                    "-iter",
+                    "100000",
+                    "-pass",
+                    "env:BIONIC_OSSL_PASS",
+                ],
+                input=payload,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+        if proc.returncode != 0:
+            raise SecurityError(f"OpenSSL cipher failure: {proc.stderr.decode(errors='replace')}")
+        return proc.stdout
+
     def encrypt(self, key: bytes, plaintext: bytes, aad: bytes) -> tuple[bytes, bytes]:
         enc_key, mac_key = self._split_keys(key)
-        iv = os.urandom(16)
-        proc = subprocess.run(
-            [
-                self._openssl,
-                "enc",
-                "-aes-256-cbc",
-                "-e",
-                "-K",
-                enc_key.hex(),
-                "-iv",
-                iv.hex(),
-                "-nosalt",
-            ],
-            input=plaintext,
-            capture_output=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            raise SecurityError(f"OpenSSL encryption error: {proc.stderr.decode(errors='replace')}")
-        raw_ct = proc.stdout
-        tag = hmac.new(mac_key, iv + aad + raw_ct, hashlib.sha256).digest()
-        return iv, raw_ct + tag
+        nonce = os.urandom(12)
+        raw_ct = self._run_openssl("-e", enc_key.hex(), plaintext)
+        tag = hmac.new(mac_key, nonce + aad + raw_ct, hashlib.sha256).digest()
+        return nonce, raw_ct + tag
 
     def decrypt(self, key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes) -> bytes:
         if len(ciphertext) <= 32:
@@ -200,25 +234,7 @@ class OpenSSLEncryptThenMACBackend:
         expected_tag = hmac.new(mac_key, nonce + aad + raw_ct, hashlib.sha256).digest()
         if not hmac.compare_digest(tag, expected_tag):
             raise SecurityError("Authentication tag mismatch (HMAC verification failed).")
-        proc = subprocess.run(
-            [
-                self._openssl,
-                "enc",
-                "-aes-256-cbc",
-                "-d",
-                "-K",
-                enc_key.hex(),
-                "-iv",
-                nonce.hex(),
-                "-nosalt",
-            ],
-            input=raw_ct,
-            capture_output=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            raise SecurityError("OpenSSL decryption failed.")
-        return proc.stdout
+        return self._run_openssl("-d", enc_key.hex(), raw_ct)
 
 
 def get_crypto_backend() -> AEADCipherBackend:

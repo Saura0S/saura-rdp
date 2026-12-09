@@ -175,7 +175,7 @@ sudo ./remote_access.sh --disable
 
 - **From Linux (`smbclient`):**
   ```bash
-  smbclient //192.168.56.10/BionicShare -U bionicuser -m SMB3
+  smbclient //<KALI-IP>/BionicShare -U bionicuser -m SMB3
   ```
 - **From Windows File Explorer:**
   Open `\\<KALI-IP>\BionicShare` and authenticate with `bionicuser` and the configured Samba password (Windows 10/11 automatically negotiates SMB3 encryption).

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,6 +31,7 @@ from bionic_remote.scanner import (
 from bionic_remote.security import (
     HAS_CRYPTOGRAPHY,
     CryptoDependencyError,
+    OpenSSLEncryptThenMACBackend,
     SecurityError,
     VaultCrypto,
     hash_password,
@@ -87,6 +89,24 @@ class ConfigValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_private_target(bad)
 
+        # Public DNS resolution must be blocked when resolve_hostname=True
+        with mock.patch(
+            "socket.getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))],
+        ):
+            with self.assertRaises(ValueError):
+                validate_private_target("example.com", resolve_hostname=True)
+
+        # Private DNS resolution succeeds and pins to resolved private IPv4
+        with mock.patch(
+            "socket.getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.56.20", 0))],
+        ):
+            self.assertEqual(
+                validate_private_target("winlab.local", resolve_hostname=True),
+                "192.168.56.20",
+            )
+
     def test_identifiers_and_ports(self) -> None:
         self.assertEqual(validate_app_username("student_01"), "student_01")
         self.assertEqual(validate_rdp_username(r"LAB\student"), r"LAB\student")
@@ -143,6 +163,23 @@ class SecurityAndVaultTests(unittest.TestCase):
         with mock.patch("shutil.which", return_value=None):
             with self.assertRaises(CryptoDependencyError):
                 VaultCrypto()
+
+    def test_openssl_fallback_never_passes_key_in_cli_args(self) -> None:
+        backend = OpenSSLEncryptThenMACBackend("/usr/bin/openssl")
+        fake_proc = mock.MagicMock()
+        fake_proc.returncode = 0
+        fake_proc.stdout = b"Salted__ciphertext"
+        with mock.patch("subprocess.run", return_value=fake_proc) as run_mock:
+            if os.name == "posix":
+                backend.encrypt(b"K" * 32, b"secret", b"aad")
+                cmd = run_mock.call_args.args[0]
+                self.assertNotIn("-K", cmd)
+                self.assertTrue(any(str(arg).startswith("fd:") for arg in cmd))
+            else:
+                backend.encrypt(b"K" * 32, b"secret", b"aad")
+                cmd = run_mock.call_args.args[0]
+                self.assertNotIn("-K", cmd)
+                self.assertIn("env:BIONIC_OSSL_PASS", cmd)
 
 
 class StorageRBACAndACLTests(unittest.TestCase):
@@ -367,6 +404,8 @@ class SambaBridgeAndScriptTests(unittest.TestCase):
             "smb encrypt = required",
             "server min protocol = SMB3",
             "map to guest = Never",
+            "usershare allow guests = no",
+            "ntlm auth = ntlmv2-only",
             "testparm -s",
             "smbpasswd -s -a",
         ):

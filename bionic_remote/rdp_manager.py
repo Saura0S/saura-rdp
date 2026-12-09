@@ -69,7 +69,7 @@ def build_rdesktop_command(
             "sudo apt-get update && sudo apt-get install -y rdesktop"
         )
 
-    clean_host = validate_private_target(host)
+    clean_host = validate_private_target(host, resolve_hostname=True)
     clean_port = validate_port(port)
     clean_user = validate_rdp_username(rdp_username)
     clean_res = validate_resolution(resolution)
@@ -130,7 +130,7 @@ class RDPManager:
         color_depth: int = 24,
         on_update: Callable[[RDPSession, str], None] | None = None,
     ) -> RDPSession:
-        clean_host = validate_private_target(host)
+        clean_host = validate_private_target(host, resolve_hostname=True)
         if not self.storage.can_access_host(actor, clean_host):
             self.audit.log(
                 actor=actor.username,
