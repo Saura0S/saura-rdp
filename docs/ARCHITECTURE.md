@@ -8,7 +8,7 @@ This document explains the internal design, database schema, cryptographic primi
 
 Runtime state lives in `~/.local/share/bionic_remote/` (overrideable with `BIONIC_REMOTE_DATA_DIR`), created with `0700` POSIX permissions (`config.py:get_data_dir()`):
 
-- `bionic_remote.db` (`0600` POSIX mode) — SQLite database in WAL mode with foreign keys enabled.
+- `bionic_remote.db` (`0600` POSIX mode) — SQLite database with foreign keys enabled and rollback journaling (`DELETE`).
 - `audit.log` (`0600` POSIX mode) — Newline-delimited JSON audit trail.
 
 ### SQLite Schema (`bionic_remote/storage.py`)

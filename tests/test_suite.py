@@ -262,6 +262,23 @@ class StorageRBACAndACLTests(unittest.TestCase):
         self.assertEqual(events[0].details["rdp_password"], "[REDACTED]")
         self.assertEqual(events[0].details["engine"], "nmap")
 
+    def test_recovers_from_orphaned_wal_and_empty_db(self) -> None:
+        db_file = self.tmp_dir / "orphan_test.db"
+        db_file.write_bytes(b"")
+        Path(f"{db_file}-wal").write_bytes(b"stale-wal-garbage")
+        Path(f"{db_file}-shm").write_bytes(b"stale-shm-garbage")
+        recovered = VaultStorage(
+            db_path=db_file,
+            audit=self.audit,
+            crypto=VaultCrypto(backend=_TestHMACAEADBackend()),
+        )
+        try:
+            self.assertFalse(recovered.has_any_users())
+            self.assertFalse(Path(f"{db_file}-wal").exists())
+            self.assertFalse(Path(f"{db_file}-shm").exists())
+        finally:
+            recovered.close()
+
 
 class ScannerAndRDPTests(unittest.TestCase):
     def test_nmap_parser_streaming(self) -> None:

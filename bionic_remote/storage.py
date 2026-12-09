@@ -95,10 +95,22 @@ class VaultStorage:
         self.audit = audit or AuditLogger(self.db_path.parent / "audit.log")
         self.crypto = crypto or VaultCrypto()
         self._lock = threading.RLock()
+        self._cleanup_stale_sidecars()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         enforce_private_file_perms(self.db_path)
         self._init_schema()
+
+    def _cleanup_stale_sidecars(self) -> None:
+        """Remove orphaned WAL/SHM sidecars if the main DB is missing or empty."""
+        db_missing_or_empty = (not self.db_path.exists()) or (self.db_path.stat().st_size == 0)
+        if db_missing_or_empty:
+            for suffix in ("-wal", "-shm", "-journal"):
+                sidecar = Path(f"{self.db_path}{suffix}")
+                if sidecar.exists():
+                    sidecar.unlink()
+            if self.db_path.exists() and self.db_path.stat().st_size == 0:
+                self.db_path.unlink()
 
     def close(self) -> None:
         with self._lock:
@@ -108,7 +120,9 @@ class VaultStorage:
         with self._lock:
             cur = self._conn.cursor()
             cur.execute("PRAGMA foreign_keys = ON;")
-            cur.execute("PRAGMA journal_mode = WAL;")
+            # Use standard rollback journal instead of WAL so Kali Live/overlayfs
+            # and partial .db resets never hit orphaned -wal/-shm disk I/O errors.
+            cur.execute("PRAGMA journal_mode = DELETE;")
             cur.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS users (
