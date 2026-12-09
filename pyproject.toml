@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bionic-remote-suite"
+version = "1.0.0"
+description = "Safety-first Kali Linux LAN discovery, hardened BionicShare SMB3 setup, encrypted vault, and rdesktop GUI."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [
+    { name = "Saura0S" }
+]
+dependencies = [
+    "cryptography>=41.0.0",
+]
+
+[project.scripts]
+bionic-remote = "bionic_remote.gui:launch_gui"
+bionic-scan = "bionic_remote.scanner:_main_cli"
+
+[tool.setuptools.packages.find]
+include = ["bionic_remote*"]

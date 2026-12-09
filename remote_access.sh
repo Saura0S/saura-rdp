@@ -15,7 +15,8 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-readonly SCRIPT_NAME="$(basename "$0")"
+SCRIPT_NAME="$(basename "$0")"
+readonly SCRIPT_NAME
 readonly SHARE_NAME="BionicShare"
 readonly DEFAULT_SHARE_DIR="/srv/samba/BionicShare"
 readonly DEFAULT_GROUP="bionicshare"
@@ -302,7 +303,8 @@ EOF
     fi
 
     if [[ -f "$SMB_CONF" ]]; then
-        local backup_path="${SMB_CONF}.bak.$(date +%Y%m%d%H%M%S)"
+        local backup_path
+        backup_path="${SMB_CONF}.bak.$(date +%Y%m%d%H%M%S)"
         cp -p "$SMB_CONF" "$backup_path"
         log_info "Backed up existing configuration to '${backup_path}'."
     else
